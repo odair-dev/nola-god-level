@@ -1,59 +1,110 @@
 version: '3.8'
 
 services:
+  # Banco de dados PostgreSQL
   postgres:
-    image: postgres:15
-    container_name: godlevel-db
+    image: postgres:15-alpine
+    container_name: restaurant_postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: challenge_db
       POSTGRES_USER: challenge
-      POSTGRES_PASSWORD: challenge_2024
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: challenge123
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --lc-collate=C --lc-ctype=C"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./database-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports:
+      - "5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U challenge -d challenge_db"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - restaurant_network
 
+  # Serviço de geração de dados - use: docker-compose run --rm data-generator
   data-generator:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: godlevel-data-gen
+    image: python:3.11-alpine
+    container_name: restaurant_data_generator
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://challenge:challenge_2024@postgres:5432/challenge_db
+      DATABASE_URL: "postgresql://challenge:challenge123@postgres:5432/challenge_db"
+    volumes:
+      - ./generate_data.py:/app/generate_data.py:ro
+    working_dir: /app
     command: >
       sh -c "
-        echo 'Waiting for database to be ready...' &&
-        sleep 5 &&
-        echo 'Generating challenge data...' &&
-        python generate_data.py --db-url postgresql://challenge:challenge_2024@postgres:5432/challenge_db
+        echo '🔄 Instalando dependências...' &&
+        apk add --no-cache postgresql-client &&
+        pip install psycopg2-binary faker &&
+        echo '📊 Verificando se o banco precisa ser populado...' &&
+        RECORD_COUNT=$$(psql postgresql://challenge:challenge123@postgres:5432/challenge_db -t -c 'SELECT COUNT(*) FROM sales;' 2>/dev/null | xargs || echo '0') &&
+        echo \"📈 Registros encontrados no banco: $$RECORD_COUNT\" &&
+        if [ \"$$RECORD_COUNT\" -eq \"0\" ]; then
+          echo '📊 Banco vazio detectado. Iniciando população de dados...' &&
+          echo '⚠️  AGUARDE: Este processo gera ~500k vendas e pode levar 5-15 minutos' &&
+          echo '' &&
+          python3 generate_data.py &&
+          echo '' &&
+          FINAL_COUNT=$$(psql postgresql://challenge:challenge123@postgres:5432/challenge_db -t -c 'SELECT COUNT(*) FROM sales;' 2>/dev/null | xargs || echo '0') &&
+          echo \"✅ População concluída! Banco tem $$FINAL_COUNT registros de vendas\"
+        else
+          echo '✅ Banco já contém dados. Pulando população.'
+        fi
       "
-    profiles:
-      - tools
+    networks:
+      - restaurant_network
 
-  pgadmin:
-    image: dpage/pgadmin4:latest
-    container_name: godlevel-pgadmin
+  # Aplicação Next.js - aguarda a população automática de dados
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: restaurant_frontend
+    restart: unless-stopped
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@godlevel.com
-      PGADMIN_DEFAULT_PASSWORD: admin
-      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      DATABASE_URL: "postgresql://challenge:challenge123@postgres:5432/challenge_db"
+      NODE_ENV: production
+      PORT: 3000
     ports:
-      - "5050:80"
+      - "3000:3000"
     depends_on:
-      - postgres
-    profiles:
-      - tools
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "
+        echo '🔄 Inicializando Restaurant Analytics Dashboard...' &&
+        echo '⏳ Aguardando banco estar totalmente pronto...' &&
+        sleep 10 &&
+        npx prisma db push &&
+        echo '✅ Banco configurado com sucesso!' &&
+        echo '' &&
+        echo '🎉========================================🎉' &&
+        echo '🚀 Restaurant Analytics Dashboard está ONLINE!' &&
+        echo '📊 Acesse: http://localhost:3000' &&
+        echo '📈 Analytics: http://localhost:3000/analytics' &&
+        echo '💾 Dados: ~500k vendas geradas automaticamente' &&
+        echo '🎉========================================🎉' &&
+        echo '' &&
+        node server.js
+      "
+    networks:
+      - restaurant_network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3000/api/dashboard || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
 volumes:
   postgres_data:
     driver: local
+
+networks:
+  restaurant_network:
+    driver: bridge
 

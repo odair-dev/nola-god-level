@@ -6,6 +6,7 @@ Generates realistic restaurant data based on Arcca's actual models
 
 import random
 import argparse
+import os
 from datetime import datetime, timedelta
 from decimal import Decimal
 import psycopg2
@@ -84,8 +85,14 @@ def get_hour_weight(hour):
 
 def setup_base_data(conn):
     """Create brands, channels, payment types"""
-    print("Setting up base data...")
+    print("🔧 Configurando dados base do sistema...")
     cursor = conn.cursor()
+    
+    # Create main brand first
+    cursor.execute(
+        "INSERT INTO brands (id, name) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING",
+        (BRAND_ID, "Challenge Restaurant Group")
+    )
     
     # Sub-brands
     sub_brands = ['Challenge Burger', 'Challenge Pizza', 'Challenge Sushi']
@@ -306,7 +313,9 @@ def generate_customers(conn, num_customers=10000):
 
 def generate_sales(conn, stores, channels, products, items, option_groups, customers, months=6):
     """Generate sales with realistic patterns"""
-    print(f"Generating sales for {months} months...")
+    print(f"🚀 Iniciando população do banco com dados de {months} meses...")
+    print("📊 Progresso da população de dados:")
+    print("=" * 60)
     
     cursor = conn.cursor()
     start_date = datetime.now() - timedelta(days=30 * months)
@@ -319,8 +328,31 @@ def generate_sales(conn, stores, channels, products, items, option_groups, custo
     current_date = start_date
     total_sales = 0
     batch_size = 500
+    current_month = 0
+    last_month = start_date.month
+    month_sales = 0
     
     while current_date <= end_date:
+        # Detectar mudança de mês para mostrar progresso
+        if current_date.month != last_month:
+            current_month += 1
+            progress_percent = round((current_month / months) * 100, 1)
+            bar_length = int(progress_percent / 2)  # Barra de 50 caracteres max
+            progress_bar = "█" * bar_length + "░" * (50 - bar_length)
+            
+            month_name = {
+                1: "Janeiro", 2: "Fevereiro", 3: "Março", 4: "Abril", 5: "Maio", 6: "Junho",
+                7: "Julho", 8: "Agosto", 9: "Setembro", 10: "Outubro", 11: "Novembro", 12: "Dezembro"
+            }[last_month]
+            
+            print(f"✅ {month_name}: {month_sales:,} vendas adicionadas")
+            print(f"📈 Progresso: [{progress_bar}] {progress_percent}%")
+            print(f"🎯 Total acumulado: {total_sales:,} registros")
+            print("-" * 60)
+            
+            last_month = current_date.month
+            month_sales = 0
+        
         weekday = current_date.weekday()
         day_mult = WEEKDAY_MULT[weekday]
         
@@ -363,6 +395,7 @@ def generate_sales(conn, stores, channels, products, items, option_groups, custo
             if len(sales_batch) >= batch_size:
                 insert_sales_batch(cursor, sales_batch, items, option_groups)
                 total_sales += len(sales_batch)
+                month_sales += len(sales_batch)
                 sales_batch = []
                 conn.commit()
         
@@ -370,16 +403,27 @@ def generate_sales(conn, stores, channels, products, items, option_groups, custo
         if sales_batch:
             insert_sales_batch(cursor, sales_batch, items, option_groups)
             total_sales += len(sales_batch)
+            month_sales += len(sales_batch)
             conn.commit()
         
         current_date += timedelta(days=1)
-        
-        if current_date.day == 1:
-            print(f"  → {current_date.strftime('%B %Y')}: {total_sales:,} sales")
     
-    print(f"✓ {total_sales:,} total sales generated")
-    return total_sales
-
+    # Finalizar último mês
+    if month_sales > 0:
+        current_month += 1
+        progress_percent = 100.0
+        progress_bar = "█" * 50
+        
+        month_name = {
+            1: "Janeiro", 2: "Fevereiro", 3: "Março", 4: "Abril", 5: "Maio", 6: "Junho",
+            7: "Julho", 8: "Agosto", 9: "Setembro", 10: "Outubro", 11: "Novembro", 12: "Dezembro"
+        }[last_month]
+        
+        print(f"✅ {month_name}: {month_sales:,} vendas adicionadas")
+        print(f"📈 Progresso: [{progress_bar}] {progress_percent}%")
+        print(f"🎯 Total final: {total_sales:,} registros")
+        print("=" * 60)
+    
 
 def generate_single_sale(sale_time, store_id, channel, customer_id, products, items, option_groups):
     """Generate a single sale with all related data"""
@@ -663,7 +707,8 @@ def create_indexes(conn):
 
 def main():
     parser = argparse.ArgumentParser(description='Generate God Level Challenge data')
-    parser.add_argument('--db-url', default='postgresql://challenge:challenge@localhost:5432/challenge_db',
+    default_db_url = os.environ.get('DATABASE_URL', 'postgresql://challenge:challenge@localhost:5432/challenge_db')
+    parser.add_argument('--db-url', default=default_db_url,
                        help='PostgreSQL connection URL')
     parser.add_argument('--stores', type=int, default=50, help='Number of stores')
     parser.add_argument('--products', type=int, default=500, help='Number of products')
@@ -673,10 +718,12 @@ def main():
     
     args = parser.parse_args()
     
-    print("=" * 70)
-    print("God Level Coder Challenge - Data Generator")
-    print("=" * 70)
-    print(f"Generating {args.months} months of restaurant operational data...")
+    print("🎯" + "=" * 68 + "🎯")
+    print("🚀        Restaurant Analytics - Gerador de Dados        🚀")
+    print("🎯" + "=" * 68 + "🎯")
+    print(f"📊 Gerando {args.months} meses de dados operacionais de restaurante...")
+    print(f"⏳ Este processo pode levar alguns minutos - aguarde o feedback!")
+    print("🎯" + "=" * 68 + "🎯")
     print()
     
     conn = get_db_connection(args.db_url)
@@ -708,17 +755,20 @@ def main():
         item_sales_count = cursor.fetchone()[0]
         
         print()
-        print("=" * 70)
-        print("✓ Data generation complete!")
-        print(f"  Stores: {len(stores):,}")
-        print(f"  Products: {len(products):,}")
-        print(f"  Items/Complements: {len(items):,}")
-        print(f"  Customers: {len(customers):,}")
-        print(f"  Sales: {sales_count:,}")
-        print(f"  Product Sales: {product_sales_count:,}")
-        print(f"  Item Customizations: {item_sales_count:,}")
-        print(f"  Avg items per sale: {product_sales_count/sales_count:.1f}")
-        print("=" * 70)
+        print("🎉" + "=" * 68 + "🎉")
+        print("🎯              POPULAÇÃO DO BANCO CONCLUÍDA!              🎯")
+        print("🎉" + "=" * 68 + "🎉")
+        print(f"🏪  Lojas criadas: {len(stores):,}")
+        print(f"🍔  Produtos cadastrados: {len(products):,}")
+        print(f"🧩  Complementos/Itens: {len(items):,}")
+        print(f"👥  Clientes gerados: {len(customers):,}")
+        print(f"📊  Vendas registradas: {sales_count:,}")
+        print(f"🛒  Itens vendidos: {product_sales_count:,}")
+        print(f"⚡  Customizações: {item_sales_count:,}")
+        print(f"📈  Média de itens por venda: {product_sales_count/sales_count:.1f}")
+        print("🎉" + "=" * 68 + "🎉")
+        print("✅ Sistema pronto para uso! Dashboard disponível em http://localhost:3000")
+        print("🎉" + "=" * 68 + "🎉")
         
     except Exception as e:
         print(f"Error: {e}")

@@ -32,7 +32,77 @@ Uma plataforma onde um dono de restaurante possa:
 3. Demo em vídeo (5-10 min) explicando sua abordagem - mostrando a solução funcional e deployada / rodando na sua máquina, apresentando-a no nível de detalhes que julgar relevante
 4. Código bem escrito e testável
 
+## � Como Executar a Solução
+
+### Pré-requisitos
+- Docker e Docker Compose instalados
+- Porta 3000 e 5432 disponíveis
+
+### Execução Completa (3 comandos)
+
+```bash
+# 1. Iniciar PostgreSQL
+docker-compose up -d postgres
+
+# 2. Popular banco com dados (549k vendas de 6 meses)
+# ⚠️ AGUARDE: Este processo pode levar 5-15 minutos
+docker-compose run --rm data-generator
+
+# 3. Iniciar aplicação frontend
+docker-compose up -d frontend
+```
+
+### Verificação do Sistema
+
+```bash
+# Verificar se containers estão rodando
+docker-compose ps
+
+# Verificar dados no banco
+docker-compose exec postgres psql -U challenge challenge_db -c 'SELECT COUNT(*) FROM sales;'
+
+### Acesso
+- 📊 **Dashboard**: http://localhost:3000
+- 📈 **Analytics**: http://localhost:3000/analytics
+
+### Setup Detalhado
+👉 **Ver [SETUP.md](./SETUP.md)** para instruções completas, troubleshooting e comandos úteis.
+
 ## 📚 Documentação
+
+| Documento | Descrição |
+|-----------|-----------|
+| [SETUP.md](./SETUP.md) | **Instruções completas de execução e troubleshooting** |
+| [PROBLEMA.md](./PROBLEMA.md) | Contexto detalhado, persona Maria, dores do usuário |
+| [DADOS.md](./DADOS.md) | Schema completo, padrões, volume de dados |
+| [AVALIACAO.md](./AVALIACAO.md) | Como avaliaremos sua solução |
+| [FAQ.md](./FAQ.md) | Perguntas frequentes |
+| [QUICKSTART.md](./QUICKSTART.md) | Tutorial rápido para começar o desafio |
+```
+
+### Sistema Populado
+- ✅ **549,308 vendas** de 6 meses
+- ✅ **50 lojas** distribuídas 
+- ✅ **498 produtos** variados
+- ✅ **10,000 clientes** únicos
+- ✅ **Múltiplos canais** (presencial, delivery, takeout)
+- ✅ **Dados realistas** com padrões de horário e sazonalidade
+
+### Troubleshooting
+
+```bash
+# Limpar e reiniciar tudo
+docker-compose down -v
+# Depois execute os 3 comandos novamente
+
+# Ver logs do frontend
+docker logs restaurant_frontend
+
+# Ver logs do banco
+docker logs restaurant_postgres
+```
+
+## �📚 Documentação
 
 | Documento | Descrição |
 |-----------|-----------|
